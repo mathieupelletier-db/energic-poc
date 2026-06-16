@@ -47,3 +47,9 @@ def test_sessions_have_informations_row():
     info = sessions[0].informations
     assert info["operateur"] and info["equipement"]
     assert sessions[0].name.endswith("") and sessions[0].name
+
+def test_sessions_events_have_coordinates():
+    _, _, _, sessions = _build()
+    ev = sessions[0].events[0]
+    assert "Latitude_GPS" in ev and "Longitude_GPS" in ev
+    assert isinstance(ev["Latitude_GPS"], float)

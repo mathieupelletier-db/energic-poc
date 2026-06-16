@@ -62,6 +62,7 @@ def main():
     spark.sql(f"""
     CREATE OR REPLACE TABLE {cfg.table("silver_event_points")} AS
     SELECT e.*, e.source_file AS nom_releve,
+           ST_SetSRID(ST_Point(e.Longitude_GPS, e.Latitude_GPS), {disp}) AS geom,
            i.operateur, i.equipement, i.date_collecte
     FROM {cfg.table("bronze_events")} e
     LEFT JOIN {cfg.table("bronze_informations")} i USING (source_file)

@@ -70,16 +70,24 @@ def generate_sessions(rng, segments, leaks, cfg) -> list[Session]:
                 clock += timedelta(seconds=1)
             step += 1
         sess.events.append({"event_type": "start", "event_id": 0,
+                            "Latitude_GPS": sess.measures[0]["Latitude_GPS"],
+                            "Longitude_GPS": sess.measures[0]["Longitude_GPS"],
                             "Timestamp": sess.measures[0]["Timestamp"], "comment": ""})
         sess.events.append({"event_type": "stop", "event_id": next_id - 1,
+                            "Latitude_GPS": sess.measures[-1]["Latitude_GPS"],
+                            "Longitude_GPS": sess.measures[-1]["Longitude_GPS"],
                             "Timestamp": sess.measures[-1]["Timestamp"], "comment": ""})
         for base in g.invalidating_bases:
             if rng.random() < g.invalidating_event_prob and next_id > 6:
                 a = int(rng.integers(1, next_id - 4))
                 b = min(a + int(rng.integers(2, 6)), next_id - 1)
                 sess.events.append({"event_type": f"{base}_start", "event_id": a,
+                                    "Latitude_GPS": sess.measures[a]["Latitude_GPS"],
+                                    "Longitude_GPS": sess.measures[a]["Longitude_GPS"],
                                     "Timestamp": sess.measures[a]["Timestamp"], "comment": base})
                 sess.events.append({"event_type": f"{base}_stop", "event_id": b,
+                                    "Latitude_GPS": sess.measures[b]["Latitude_GPS"],
+                                    "Longitude_GPS": sess.measures[b]["Longitude_GPS"],
                                     "Timestamp": sess.measures[b]["Timestamp"], "comment": base})
         sess.informations = {
             "operateur": f"op_{int(rng.integers(1, 9))}",

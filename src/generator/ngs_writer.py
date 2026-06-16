@@ -9,7 +9,8 @@ def _create_db(db_path: str, session) -> None:
         ID INTEGER, Latitude_GPS REAL, Longitude_GPS REAL, Altitude_GPS REAL,
         RawConcentration REAL, Timestamp TEXT)""")
     cur.execute("""CREATE TABLE Events (
-        event_type TEXT, event_id INTEGER, Timestamp TEXT, comment TEXT)""")
+        event_type TEXT, event_id INTEGER, Latitude_GPS REAL, Longitude_GPS REAL,
+        Timestamp TEXT, comment TEXT)""")
     cur.execute("""CREATE TABLE Informations (
         operateur TEXT, equipement TEXT, version TEXT, date_collecte TEXT)""")
     cur.executemany(
@@ -17,8 +18,9 @@ def _create_db(db_path: str, session) -> None:
         [(m["ID"], m["Latitude_GPS"], m["Longitude_GPS"], m["Altitude_GPS"],
           m["RawConcentration"], m["Timestamp"]) for m in session.measures])
     cur.executemany(
-        "INSERT INTO Events VALUES (?,?,?,?)",
-        [(e["event_type"], e["event_id"], e["Timestamp"], e["comment"]) for e in session.events])
+        "INSERT INTO Events VALUES (?,?,?,?,?,?)",
+        [(e["event_type"], e["event_id"], e["Latitude_GPS"], e["Longitude_GPS"],
+          e["Timestamp"], e["comment"]) for e in session.events])
     i = session.informations
     cur.execute("INSERT INTO Informations VALUES (?,?,?,?)",
                 (i["operateur"], i["equipement"], i["version"], i["date_collecte"]))

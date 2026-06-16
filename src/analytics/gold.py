@@ -37,8 +37,7 @@ def main():
                if rel_rows else spark.createDataFrame([], rel_schema))
     spark.table(cfg.table("silver_measure_points")) \
         .join(rel_sdf, ["source_file", "group_id"], "left") \
-        .write.mode("overwrite").option("mergeSchema", "true") \
-        .saveAsTable(cfg.table("gold_reliable_points"))
+        .createOrReplaceTempView("_reliable")
 
     # --- 6b proximity to nearest pipe (ST_DWithin + nearest) ---
     r = cfg.gold.search_radius_m
@@ -47,7 +46,7 @@ def main():
     CREATE OR REPLACE TEMP VIEW _cand AS
     SELECT p.source_file, p.group_id, pi.segment_id,
            ST_Distance(p.geom_proj, pi.geom_proj) AS distance_conduite_m
-    FROM {cfg.table("gold_reliable_points")} p
+    FROM _reliable p
     JOIN {cfg.table("silver_pipes")} pi
       ON ST_DWithin(p.geom_proj, pi.geom_proj, {r})
     WHERE p.fiable = true
@@ -62,6 +61,14 @@ def main():
         PARTITION BY source_file, group_id ORDER BY distance_conduite_m) AS rn
       FROM _cand)
     WHERE rn = 1
+    """)
+    spark.sql(f"""
+    CREATE OR REPLACE TABLE {cfg.table("gold_reliable_points")} AS
+    SELECT r.*, p.segment_id, p.distance_conduite_m,
+           COALESCE(p.dans_rayon, false) AS dans_rayon,
+           p.indicateur_proximite
+    FROM _reliable r
+    LEFT JOIN {cfg.table("gold_points_pipe_proximity")} p USING (source_file, group_id)
     """)
 
     # --- 6c per-segment features then pure scoring ---
@@ -93,7 +100,7 @@ def main():
     GROUP BY pi.segment_id
     """)
     feats = spark.sql(f"""
-    SELECT pi.segment_id, pi.materiau, pi.classe_pression,
+    SELECT pi.segment_id, pi.materiau, pi.classe_pression, pi.annee_installation,
            (YEAR(CURRENT_DATE()) - pi.annee_installation) AS pipe_age_years,
            COALESCE(m.methane_count, 0) AS methane_count,
            COALESCE(m.methane_max_conc, 0.0) AS methane_max_conc,
