@@ -32,7 +32,9 @@ def main():
             rel_rows.append({"source_file": source, "group_id": int(r["group_id"]),
                              "fiable": len(reasons) == 0,
                              "raison_exclusion": ",".join(sorted(reasons)) or None})
-    rel_sdf = spark.createDataFrame(pd.DataFrame(rel_rows))
+    rel_schema = "source_file string, group_id long, fiable boolean, raison_exclusion string"
+    rel_sdf = (spark.createDataFrame(pd.DataFrame(rel_rows))
+               if rel_rows else spark.createDataFrame([], rel_schema))
     spark.table(cfg.table("silver_measure_points")) \
         .join(rel_sdf, ["source_file", "group_id"], "left") \
         .write.mode("overwrite").option("mergeSchema", "true") \
@@ -92,7 +94,7 @@ def main():
     """)
     feats = spark.sql(f"""
     SELECT pi.segment_id, pi.materiau, pi.classe_pression,
-           (2026 - pi.annee_installation) AS pipe_age_years,
+           (YEAR(CURRENT_DATE()) - pi.annee_installation) AS pipe_age_years,
            COALESCE(m.methane_count, 0) AS methane_count,
            COALESCE(m.methane_max_conc, 0.0) AS methane_max_conc,
            COALESCE(lk.leak_count, 0) AS leak_count,
@@ -109,6 +111,8 @@ def main():
         s = score_segment(row.to_dict(), scoring_cfg)
         scored.append({**row.to_dict(), "score_risque": s["score_risque"],
                        "niveau": s["niveau"], **{f"sub_{k}": v for k, v in s["sous_scores"].items()}})
+    if not scored:
+        raise RuntimeError("No segments to score — silver_pipes is empty; run silver first.")
     spark.createDataFrame(pd.DataFrame(scored)).write.mode("overwrite") \
         .option("mergeSchema", "true").saveAsTable(cfg.table("gold_segment_risk"))
     print("Gold tables built.")
