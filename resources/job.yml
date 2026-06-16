@@ -1,0 +1,29 @@
+resources:
+  jobs:
+    methane_pipeline:
+      name: "[energic-poc] methane pipeline"
+      tasks:
+        - task_key: generate
+          spark_python_task: { python_file: ../src/generator/main.py }
+          environment_key: default
+        - task_key: bronze
+          depends_on: [{ task_key: generate }]
+          spark_python_task: { python_file: ../src/ingest/bronze.py }
+          environment_key: default
+        - task_key: silver
+          depends_on: [{ task_key: bronze }]
+          spark_python_task: { python_file: ../src/transform/silver.py }
+          environment_key: default
+        - task_key: gold
+          depends_on: [{ task_key: silver }]
+          spark_python_task: { python_file: ../src/analytics/gold.py }
+          environment_key: default
+        - task_key: verify
+          depends_on: [{ task_key: gold }]
+          spark_python_task: { python_file: ../scripts/verify_pipeline.py }
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies: [numpy==2.1.3, shapely==2.0.6, pyproj==3.7.0, pandas==2.2.3, pyyaml==6.0.2]

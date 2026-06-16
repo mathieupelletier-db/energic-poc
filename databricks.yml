@@ -1,0 +1,17 @@
+bundle:
+  name: energic-poc
+
+variables:
+  catalog: { default: energic_poc }
+  schema: { default: methane }
+  warehouse_id: { default: "" }
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: ${workspace.host}
