@@ -85,8 +85,10 @@ def main():
     _write(measures, "bronze_measures")
     _write(events, "bronze_events")
     _write(infos, "bronze_informations")
-    err_pdf = pd.DataFrame(errors) if errors else pd.DataFrame({"source_file": [], "error": []})
-    spark.createDataFrame(err_pdf).write.mode("overwrite") \
+    err_schema = "source_file string, error string"
+    err_sdf = (spark.createDataFrame(pd.DataFrame(errors)) if errors
+               else spark.createDataFrame([], err_schema))
+    err_sdf.write.mode("overwrite") \
         .option("mergeSchema", "true").saveAsTable(cfg.table("bronze_ingest_errors"))
     print(f"Ingested {len(measures)} measure-frames; {len(errors)} errors.")
 
