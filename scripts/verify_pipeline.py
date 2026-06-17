@@ -48,11 +48,14 @@ def main():
       FROM {cfg.table("silver_pipes")}""").collect()[0]["d"]
     assert chk is None or chk < 1.0, f"reprojection drift too high: {chk}"
 
+    # Segments that have leaked should, on average, score higher than those that
+    # never leaked (conditional means — robust to how few segments reach 'eleve').
     corr = spark.sql(f"""
-      SELECT AVG(CASE WHEN niveau='eleve' THEN leak_count ELSE 0 END) AS hi,
-             AVG(CASE WHEN niveau='faible' THEN leak_count ELSE 0 END) AS lo
+      SELECT AVG(CASE WHEN leak_count > 0 THEN score_risque END) AS with_leaks,
+             AVG(CASE WHEN leak_count = 0 THEN score_risque END) AS without_leaks
       FROM {cfg.table("gold_segment_risk")}""").collect()[0]
-    assert (corr["hi"] or 0) >= (corr["lo"] or 0), "risk not correlated with leaks"
+    assert (corr["with_leaks"] or 0) >= (corr["without_leaks"] or 0), \
+        "risk not correlated with leaks"
 
     print("Pipeline verification passed.")
 
