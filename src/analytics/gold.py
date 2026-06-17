@@ -140,8 +140,16 @@ def main():
                        "niveau": s["niveau"], **{f"sub_{k}": v for k, v in s["sous_scores"].items()}})
     if not scored:
         raise RuntimeError("No segments to score — silver_pipes is empty; run silver first.")
-    spark.createDataFrame(pd.DataFrame(scored)).write.mode("overwrite") \
-        .option("mergeSchema", "true").saveAsTable(cfg.table("gold_segment_risk"))
+    # Scores come back via pandas (no geometry — Arrow can't carry GEOMETRY).
+    # Attach the pipe geometry from silver_pipes by segment_id so the map layer
+    # has a `geom` to render and bbox-filter on.
+    spark.createDataFrame(pd.DataFrame(scored)).createOrReplaceTempView("_scored")
+    spark.sql(f"""
+    CREATE OR REPLACE TABLE {cfg.table("gold_segment_risk")} AS
+    SELECT sc.*, pi.geom, pi.geom_proj
+    FROM _scored sc
+    JOIN {cfg.table("silver_pipes")} pi USING (segment_id)
+    """)
     print("Gold tables built.")
 
 
