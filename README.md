@@ -1,5 +1,7 @@
 # Énergir — Methane Leak Detection POC
 
+*([Version française (Canada)](README.fr-CA.md))*
+
 End-to-end Databricks proof-of-concept that turns methane-sniffer survey data into
 georeferenced point layers, scores per-segment leak risk across the gas network, and
 serves it all on an interactive map.
