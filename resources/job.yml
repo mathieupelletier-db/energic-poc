@@ -26,4 +26,6 @@ resources:
         - environment_key: default
           spec:
             client: "2"
-            dependencies: [numpy==2.1.3, shapely==2.0.6, pyproj==3.7.0, pandas==2.2.3, pyyaml==6.0.2]
+            # numpy/pandas/pyarrow come from the serverless runtime — pinning numpy
+            # clobbers the runtime build and breaks pyarrow. Only add genuine extras.
+            dependencies: [shapely==2.0.6, pyproj==3.7.0, pyyaml==6.0.2]
