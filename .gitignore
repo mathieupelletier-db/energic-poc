@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+*.pyc
+app/client/node_modules/
+app/client/dist/

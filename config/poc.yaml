@@ -1,0 +1,51 @@
+catalog: energic_poc
+schema: methane
+raw_volume: /Volumes/energic_poc/methane/raw_ngs
+
+crs:
+  display: 4326          # WGS84
+  metric: 6622           # Quebec Lambert NAD83 CSRS (confirm vs MTQ variant)
+
+grm_bbox:                # Greater Montreal, WGS84 lon/lat
+  min_lon: -74.0
+  max_lon: -73.3
+  min_lat: 45.3
+  max_lat: 45.8
+
+generator:
+  seed: 42
+  n_nodes_x: 12
+  n_nodes_y: 12
+  edge_keep_prob: 0.65
+  n_sessions: 60
+  leak_rate: 0.18          # fraction of segments that ever leaked
+  works_rate: 0.10
+  background_ppm: 2.0
+  gps_noise_m: 1.5
+  immobile_run_prob: 0.15  # chance a step becomes an immobile run
+  immobile_run_len: [3, 8] # min/max readings in an immobile run
+  invalidating_bases: [eau, test]
+  invalidating_event_prob: 0.08
+
+transform:
+  meme_emplacement_m: 0.5
+
+gold:
+  rayon_sniffer_m: 2.4
+  search_radius_m: 50.0     # nearest-pipe search window
+  leak_buffer_m: 25.0       # leaks counted toward a segment
+  works_buffer_m: 25.0
+  scoring:
+    weights: { methane: 0.40, leaks: 0.25, works: 0.15, vulnerability: 0.20 }
+    norms:
+      methane_max_conc: 100.0
+      methane_count: 20
+      leak_count: 5
+      works_count: 3
+      pipe_age_years: 70
+    material_risk: { fonte: 1.0, acier: 0.6, PVC: 0.3, PE: 0.1 }
+    pressure_risk: { haute: 1.0, moyenne: 0.6, basse: 0.3 }
+    niveau_thresholds: { moyen: 33, eleve: 66 }
+
+app:
+  warehouse_id: ""          # set at deploy time

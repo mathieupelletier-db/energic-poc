@@ -1,0 +1,48 @@
+"""Run on Databricks (job task). Generates synthetic Delta layers and NGS files."""
+from __future__ import annotations
+import numpy as np
+from pyspark.sql import SparkSession
+from src.common.config import load_config
+from src.generator.network import generate_pipe_network
+from src.generator.leaks import generate_leaks
+from src.generator.works import generate_works
+from src.generator.sessions import generate_sessions
+from src.generator.ngs_writer import write_ngs
+
+CONFIG_PATH = "config/poc.yaml"
+
+
+def main():
+    cfg = load_config(CONFIG_PATH)
+    spark = SparkSession.builder.getOrCreate()
+    rng = np.random.default_rng(cfg.generator.seed)
+
+    segments = generate_pipe_network(rng, cfg)
+    leaks = generate_leaks(rng, segments, cfg)
+    works = generate_works(rng, segments, cfg)
+
+    spark.createDataFrame([s.__dict__ for s in segments]).write.mode("overwrite") \
+        .saveAsTable(cfg.table("bronze_pipes"))
+    spark.createDataFrame([{**l.__dict__, "date": l.date.isoformat()} for l in leaks]) \
+        .write.mode("overwrite").saveAsTable(cfg.table("bronze_leaks"))
+    spark.createDataFrame([{**w.__dict__, "date": w.date.isoformat()} for w in works]) \
+        .write.mode("overwrite").saveAsTable(cfg.table("bronze_works"))
+
+    sessions = generate_sessions(rng, segments, leaks, cfg)
+    import os, shutil
+    local_dir = "/local_disk0/ngs_out"
+    os.makedirs(local_dir, exist_ok=True)
+    for sess in sessions:
+        p = write_ngs(sess, local_dir)
+        dbutils = globals().get("dbutils")
+        target = f"{cfg.raw_volume}/{os.path.basename(p)}"
+        if dbutils:
+            dbutils.fs.cp(f"file:{p}", target)
+        else:
+            shutil.copy(p, target)
+    print(f"Generated {len(segments)} segments, {len(leaks)} leaks, "
+          f"{len(works)} works, {len(sessions)} NGS files.")
+
+
+if __name__ == "__main__":
+    main()

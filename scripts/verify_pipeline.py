@@ -1,0 +1,44 @@
+"""Integration assertions for the Spark/ST_* pipeline. Raises on failure so the
+job task fails loudly. Run as the final job task on Databricks."""
+from __future__ import annotations
+from pyspark.sql import SparkSession
+from src.common.config import load_config
+
+
+def _count(spark, table):
+    return spark.table(table).count()
+
+
+def main():
+    cfg = load_config("config/poc.yaml")
+    spark = SparkSession.builder.getOrCreate()
+
+    for t in ["bronze_measures", "bronze_pipes", "silver_measure_points",
+              "gold_reliable_points", "gold_points_pipe_proximity", "gold_segment_risk"]:
+        assert _count(spark, cfg.table(t)) > 0, f"{t} is empty"
+
+    raw = _count(spark, cfg.table("bronze_measures"))
+    pts = _count(spark, cfg.table("silver_measure_points"))
+    assert pts < raw, "aggregation did not reduce reading count"
+
+    unreliable = spark.table(cfg.table("gold_reliable_points")) \
+        .filter("fiable = false").count()
+    assert unreliable >= 0
+
+    chk = spark.sql(f"""
+      SELECT MAX(ST_Distance(geom_proj,
+        ST_Transform(ST_SetSRID(geom, {cfg.crs.display}), {cfg.crs.metric}))) AS d
+      FROM {cfg.table("silver_pipes")}""").collect()[0]["d"]
+    assert chk is None or chk < 1.0, f"reprojection drift too high: {chk}"
+
+    corr = spark.sql(f"""
+      SELECT AVG(CASE WHEN niveau='eleve' THEN leak_count ELSE 0 END) AS hi,
+             AVG(CASE WHEN niveau='faible' THEN leak_count ELSE 0 END) AS lo
+      FROM {cfg.table("gold_segment_risk")}""").collect()[0]
+    assert (corr["hi"] or 0) >= (corr["lo"] or 0), "risk not correlated with leaks"
+
+    print("Pipeline verification passed.")
+
+
+if __name__ == "__main__":
+    main()

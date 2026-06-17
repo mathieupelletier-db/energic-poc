@@ -1,0 +1,62 @@
+from __future__ import annotations
+import os
+from fastapi import FastAPI, Query
+from fastapi.staticfiles import StaticFiles
+from databricks import sql as dbsql
+from .geojson import rows_to_feature_collection
+from .queries import build_layer_query
+
+CATALOG = os.environ.get("POC_CATALOG", "energic_poc")
+SCHEMA = os.environ.get("POC_SCHEMA", "methane")
+WAREHOUSE_ID = os.environ.get("DATABRICKS_WAREHOUSE_ID", "")
+
+
+def _table(name: str) -> str:
+    return f"{CATALOG}.{SCHEMA}.{name}"
+
+
+app = FastAPI(title="Énergir Methane POC")
+
+LAYERS = {
+    "pipes": (_table("gold_segment_risk"), "geom",
+              ["segment_id", "niveau", "score_risque", "sub_methane", "sub_leaks",
+               "sub_works", "sub_vulnerability", "materiau", "annee_installation"]),
+    "methane": (_table("gold_reliable_points"), "geom",
+                ["source_file", "group_id", "conc_moy", "conc_min", "conc_max",
+                 "conc_ecart_type", "n_lectures", "fiable", "nom_releve"]),
+    "events": (_table("silver_event_points"), "geom", ["event_type", "comment", "source_file"]),
+    "leaks": (_table("silver_leaks"), "geom", ["leak_id", "type", "cause", "date"]),
+    "works": (_table("silver_works"), "geom", ["work_id", "type", "date"]),
+}
+
+
+def _connect():
+    return dbsql.connect(
+        server_hostname=os.environ["DATABRICKS_HOST"].replace("https://", ""),
+        http_path=f"/sql/1.0/warehouses/{WAREHOUSE_ID}",
+        access_token=os.environ.get("DATABRICKS_TOKEN"))
+
+
+def _run(table, geom, cols, bbox, filters):
+    sql, params = build_layer_query(table, geom, cols, bbox, filters)
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(sql, params)
+        names = [d[0] for d in cur.description]
+        rows = [dict(zip(names, r)) for r in cur.fetchall()]
+    return rows_to_feature_collection(rows)
+
+
+@app.get("/api/{layer}")
+def layer(layer: str, min_lon: float = Query(...), min_lat: float = Query(...),
+          max_lon: float = Query(...), max_lat: float = Query(...),
+          score_min: float | None = None, fiable: bool | None = None,
+          dans_rayon: bool | None = None):
+    table, geom, cols = LAYERS[layer]
+    bbox = {"min_lon": min_lon, "min_lat": min_lat, "max_lon": max_lon, "max_lat": max_lat}
+    filters = {"score_min": score_min, "fiable": fiable, "dans_rayon": dans_rayon}
+    return _run(table, geom, cols, bbox, filters)
+
+
+_static = os.path.join(os.path.dirname(__file__), "..", "client", "dist")
+if os.path.isdir(_static):
+    app.mount("/", StaticFiles(directory=_static, html=True), name="static")
