@@ -1,6 +1,6 @@
-catalog: energic_poc
+catalog: classic_stable_2cn624
 schema: methane
-raw_volume: /Volumes/energic_poc/methane/raw_ngs
+raw_volume: /Volumes/classic_stable_2cn624/methane/raw_ngs
 
 crs:
   display: 4326          # WGS84

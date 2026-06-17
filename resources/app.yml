@@ -2,7 +2,7 @@ resources:
   apps:
     methane_map:
       name: "energic-methane-map"
-      source_code_path: app
+      source_code_path: ../app
       resources:
         - name: warehouse
           sql_warehouse:

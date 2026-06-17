@@ -3,6 +3,6 @@ env:
   - name: DATABRICKS_WAREHOUSE_ID
     valueFrom: warehouse
   - name: POC_CATALOG
-    value: "energic_poc"
+    value: "classic_stable_2cn624"
   - name: POC_SCHEMA
     value: "methane"
