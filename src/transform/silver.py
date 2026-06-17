@@ -2,8 +2,21 @@
 The within-session run rule mirrors transform.sessionization.compute_group_ids:
 a new run starts on a non-consecutive ID or a consecutive-distance break."""
 from __future__ import annotations
-import os as _os, sys as _sys
-_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+import os as _os, sys as _sys, glob as _glob
+def _find_bundle_root():
+    d = _os.getcwd()
+    for _ in range(10):
+        if _os.path.exists(_os.path.join(d, "config", "poc.yaml")):
+            return d
+        nd = _os.path.dirname(d)
+        if nd == d:
+            break
+        d = nd
+    for c in _glob.glob("/Workspace/Users/*/.bundle/energic-poc/*/files"):
+        if _os.path.exists(_os.path.join(c, "config", "poc.yaml")):
+            return c
+    raise RuntimeError("bundle root not found (config/poc.yaml)")
+_ROOT = _find_bundle_root()
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 from pyspark.sql import SparkSession
