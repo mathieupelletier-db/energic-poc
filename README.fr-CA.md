@@ -1,16 +1,16 @@
-# Énergir — POC de détection de fuites de méthane
+# Énergir : POC de détection de fuites de méthane
 
 *([English version](README.md))*
 
-Preuve de concept Databricks de bout en bout qui transforme les données de relevés d'un
-renifleur de méthane en couches ponctuelles géoréférencées, calcule un score de risque de
-fuite par segment du réseau gazier, et présente le tout sur une carte interactive.
+Preuve de concept Databricks qui transforme les données de relevés d'un renifleur de
+méthane en couches ponctuelles géoréférencées, calcule un score de risque de fuite par
+segment de conduite, et affiche le résultat sur une carte interactive.
 
-Réalisée comme une **tranche verticale mince** sur des **données synthétiques** : un
-générateur produit des fichiers de relevé `.NGS` réalistes ainsi qu'un réseau de conduites,
-un historique de fuites et des données de travaux terrain, puis un pipeline médaillon
-(bronze → silver → gold) les traite avec les fonctions géospatiales natives de Databricks,
-et une application Databricks affiche le résultat.
+C'est une tranche verticale mince réalisée sur des données synthétiques. Un générateur
+produit des fichiers de relevé `.NGS` ainsi qu'un réseau de conduites, un historique de
+fuites et des données de travaux terrain. Un pipeline médaillon (bronze, silver, gold) les
+traite ensuite avec les fonctions géospatiales natives de Databricks, et une application
+Databricks affiche le résultat.
 
 > **Déploiement en ligne :** https://energic-methane-map-7405612117836809.9.azure.databricksapps.com
 > (espace de travail `adb-7405612117836809`, catalogue `classic_stable_2cn624`, schéma `methane`)
@@ -30,21 +30,21 @@ et une application Databricks affiche le résultat.
    de la concentration), construire les points d'événements, enrichir avec les métadonnées du
    relevé, et reprojeter les couches de conduites.
 4. **Analyser** (`gold`) :
-   - **Fiabilité** — marquer les lectures prises lors d'événements invalidants (présence d'eau
+   - **Fiabilité :** marquer les lectures prises lors d'événements invalidants (présence d'eau
      dans le circuit, test).
-   - **Proximité** — la conduite la plus proche de chaque lecture fiable, dans le rayon de
+   - **Proximité :** la conduite la plus proche de chaque lecture fiable, dans le rayon de
      balayage du renifleur (~2,4 m).
-   - **Score de risque** par segment de conduite (0–100), à partir d'une combinaison pondérée
-     et transparente du signal de méthane, de l'historique de fuites, des travaux à proximité
-     et de la vulnérabilité de la conduite (âge/matériau/classe de pression).
-5. **Visualiser** — une application Databricks FastAPI + MapLibre avec des couches activables,
-   des filtres, une légende de risque et des info-bulles au clic (incluant le détail des
-   sous-scores).
+   - **Score de risque** par segment de conduite, de 0 à 100, à partir d'une combinaison
+     pondérée et transparente du signal de méthane, de l'historique de fuites, des travaux à
+     proximité et de la vulnérabilité de la conduite (âge/matériau/classe de pression).
+5. **Visualiser :** une application Databricks FastAPI + MapLibre avec des couches activables,
+   des filtres, une légende de risque et des info-bulles au clic qui montrent le détail des
+   sous-scores.
 
 Tout le travail géospatial utilise les **fonctions `ST_*` natives de Databricks** (ni Sedona
 ni Mosaic). Les algorithmes porteurs de risque (séquencement des lectures, fenêtres de
 fiabilité, calcul du score, sérialisation GeoJSON) sont des modules Python purs testés
-localement; le pipeline Spark/`ST_*` est validé par une tâche d'intégration de la tâche planifiée.
+localement. Le pipeline Spark/`ST_*` est validé par la tâche d'intégration `verify` du job.
 
 ---
 
@@ -106,7 +106,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q          # 32 tests unitaires (generator, ingest, transform, analytics, app)
 ```
 
-Les tests unitaires couvrent uniquement la logique pure — aucun Spark requis. Le pipeline
+Les tests unitaires couvrent uniquement la logique pure; aucun Spark n'est requis. Le pipeline
 `ST_*` est validé sur Databricks par la tâche `verify`.
 
 ---
@@ -146,9 +146,9 @@ et corrélés.
 - La sortie de compilation React (`app/client/dist/`) est exclue de Git (`.gitignore`) mais
   forcée dans la synchronisation vers l'espace de travail via `sync.include` dans
   `databricks.yml`, de sorte que l'application la serve.
-- Si `dist/` est absent, l'application bascule automatiquement vers `app/web/index.html` — une
-  page MapLibre sans compilation qui charge sa dépendance depuis un CDN (pratique lorsque
-  l'accès au registre npm n'est pas disponible).
+- Si `dist/` est absent, l'application bascule vers `app/web/index.html`, une page MapLibre
+  sans compilation qui charge sa dépendance depuis un CDN. C'est utile lorsque l'accès au
+  registre npm n'est pas disponible.
 - Fond de carte : CARTO Positron (gratuit, sans clé d'API).
 
 ---

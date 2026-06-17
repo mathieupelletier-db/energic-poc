@@ -1,15 +1,15 @@
-# Énergir — Methane Leak Detection POC
+# Énergir: Methane Leak Detection POC
 
 *([Version française (Canada)](README.fr-CA.md))*
 
-End-to-end Databricks proof-of-concept that turns methane-sniffer survey data into
-georeferenced point layers, scores per-segment leak risk across the gas network, and
-serves it all on an interactive map.
+A Databricks proof-of-concept that turns methane-sniffer survey data into georeferenced
+point layers, scores leak risk for each pipe segment, and shows the result on an
+interactive map.
 
-Built as a **thin vertical slice** on **synthetic data**: a generator produces realistic
-`.NGS` survey files plus a pipe network, leak history, and field-work data, then a
-medallion pipeline (bronze → silver → gold) processes them with native Databricks
-geospatial SQL, and a Databricks App renders the result.
+It is a thin vertical slice built on synthetic data. A generator produces `.NGS` survey
+files plus a pipe network, leak history, and field-work data. A medallion pipeline
+(bronze, silver, gold) then processes them with native Databricks geospatial SQL, and a
+Databricks App renders the result.
 
 > **Live deployment:** https://energic-methane-map-7405612117836809.9.azure.databricksapps.com
 > (workspace `adb-7405612117836809`, catalog `classic_stable_2cn624`, schema `methane`)
@@ -27,12 +27,12 @@ geospatial SQL, and a Databricks App renders the result.
    readings at the same location into single points with min/max/mean/stddev concentration,
    build event points, enrich with survey metadata, and reproject the pipe layers.
 4. **Analyze** (`gold`):
-   - **Reliability** — flag readings taken during invalidating events (water in circuit, test).
-   - **Proximity** — nearest pipe per reliable reading, within the ~2.4 m sniffer radius.
-   - **Risk score** per pipe segment (0–100) from a transparent weighted blend of methane
+   - **Reliability:** flag readings taken during invalidating events (water in circuit, test).
+   - **Proximity:** nearest pipe per reliable reading, within the ~2.4 m sniffer radius.
+   - **Risk score** per pipe segment, 0 to 100, from a transparent weighted blend of methane
      signal, leak history, nearby works, and pipe vulnerability (age/material/pressure).
-5. **Visualize** — a FastAPI + MapLibre Databricks App with toggleable layers, filters,
-   a risk legend, and click popups (including score breakdowns).
+5. **Visualize:** a FastAPI + MapLibre Databricks App with toggleable layers, filters,
+   a risk legend, and click popups that include the score breakdown.
 
 All geospatial work uses **native Databricks `ST_*` SQL** (no Sedona/Mosaic). Risk-bearing
 algorithms (reading sessionization, reliability windows, scoring math, GeoJSON serialization)
@@ -98,7 +98,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q          # 32 unit tests (generator, ingest, transform, analytics, app)
 ```
 
-The unit tests cover the pure logic only — no Spark required. The `ST_*` pipeline is
+The unit tests cover the pure logic only; Spark is not required. The `ST_*` pipeline is
 validated on Databricks by the `verify` job task.
 
 ---
@@ -136,9 +136,9 @@ the `verify` task asserts the pipeline produced correct, correlated results.
 
 - The React build output (`app/client/dist/`) is gitignored but force-synced to the
   workspace via `sync.include` in `databricks.yml`, so the App serves it.
-- If `dist/` is absent, the App automatically falls back to `app/web/index.html` — a
-  no-build vanilla-MapLibre page that loads its dependency from a CDN (handy when npm
-  registry access is unavailable).
+- If `dist/` is absent, the App falls back to `app/web/index.html`, a no-build MapLibre
+  page that loads its dependency from a CDN. This is useful when npm registry access is
+  unavailable.
 - Basemap: CARTO Positron (free, no API key).
 
 ---
