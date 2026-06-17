@@ -2,10 +2,14 @@
 The within-session run rule mirrors transform.sessionization.compute_group_ids:
 a new run starts on a non-consecutive ID or a consecutive-distance break."""
 from __future__ import annotations
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
 from pyspark.sql import SparkSession
 from src.common.config import load_config
 
-CONFIG_PATH = "config/poc.yaml"
+CONFIG_PATH = _os.path.join(_ROOT, "config/poc.yaml")
 
 
 def main():

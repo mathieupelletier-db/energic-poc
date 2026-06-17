@@ -1,5 +1,9 @@
 """Run on Databricks (job task). Generates synthetic Delta layers and NGS files."""
 from __future__ import annotations
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
 import numpy as np
 from pyspark.sql import SparkSession
 from src.common.config import load_config
@@ -9,7 +13,7 @@ from src.generator.works import generate_works
 from src.generator.sessions import generate_sessions
 from src.generator.ngs_writer import write_ngs
 
-CONFIG_PATH = "config/poc.yaml"
+CONFIG_PATH = _os.path.join(_ROOT, "config/poc.yaml")
 
 
 def main():

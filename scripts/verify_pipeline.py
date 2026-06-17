@@ -1,6 +1,10 @@
 """Integration assertions for the Spark/ST_* pipeline. Raises on failure so the
 job task fails loudly. Run as the final job task on Databricks."""
 from __future__ import annotations
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
 from pyspark.sql import SparkSession
 from src.common.config import load_config
 
@@ -10,7 +14,7 @@ def _count(spark, table):
 
 
 def main():
-    cfg = load_config("config/poc.yaml")
+    cfg = load_config(_os.path.join(_ROOT, "config/poc.yaml"))
     spark = SparkSession.builder.getOrCreate()
 
     for t in ["bronze_measures", "bronze_pipes", "silver_measure_points",

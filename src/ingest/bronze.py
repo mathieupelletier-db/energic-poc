@@ -1,12 +1,16 @@
 """Run on Databricks. Reads .NGS files from the volume into bronze tables."""
 from __future__ import annotations
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
 import pandas as pd
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from src.common.config import load_config
 from src.ingest.ngs_reader import read_ngs_bytes, NgsReadError
 
-CONFIG_PATH = "config/poc.yaml"
+CONFIG_PATH = _os.path.join(_ROOT, "config/poc.yaml")
 
 
 def _extract_partition(iterator):
