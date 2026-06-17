@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POC Méthane — Énergir</title>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    .panel { position: absolute; background: #fff; padding: 12px 14px; border-radius: 8px;
+             font: 13px -apple-system, system-ui, sans-serif; box-shadow: 0 1px 6px rgba(0,0,0,.25); z-index: 1; }
+    #layers { top: 16px; left: 16px; }
+    #filters { top: 16px; right: 16px; width: 190px; }
+    #legend { bottom: 16px; left: 16px; }
+    .panel b { display: block; margin-bottom: 6px; }
+    .panel label { display: block; margin: 3px 0; }
+    .swatch { display: inline-block; width: 16px; height: 5px; vertical-align: middle; margin-right: 6px; }
+    .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: middle; margin-right: 6px; border: 1px solid #fff; }
+    .maplibregl-popup-content pre { margin: 0; font: 11px ui-monospace, monospace; max-height: 240px; overflow: auto; }
+    #status { position: absolute; bottom: 16px; right: 16px; font: 12px sans-serif; color: #555; background:#fff; padding:4px 8px; border-radius:6px; z-index:1; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="layers" class="panel"><b>Couches</b></div>
+  <div id="filters" class="panel">
+    <b>Filtres</b>
+    <label>Score de risque min : <span id="scoreVal">0</span><br>
+      <input type="range" id="scoreMin" min="0" max="100" value="0" style="width:100%"></label>
+    <label><input type="checkbox" id="fiable"> Lectures fiables seulement</label>
+    <label><input type="checkbox" id="dansRayon"> Dans le rayon conduite</label>
+  </div>
+  <div id="legend" class="panel">
+    <b>Score de risque (conduites)</b>
+    <div><span class="swatch" style="background:#2ca25f"></span>Faible</div>
+    <div><span class="swatch" style="background:#fec44f"></span>Moyen</div>
+    <div><span class="swatch" style="background:#de2d26"></span>Élevé</div>
+    <div style="margin-top:6px"><span class="dot" style="background:#1f78b4"></span>Méthane (plein = fiable)</div>
+    <div><span class="dot" style="background:#e31a1c"></span>Fuites &nbsp; <span class="dot" style="background:#ff7f00"></span>Travaux &nbsp; <span class="dot" style="background:#6a3d9a"></span>Événements</div>
+  </div>
+  <div id="status">Chargement…</div>
+
+  <script>
+    const BBOX = { min_lon: -74.0, min_lat: 45.3, max_lon: -73.3, max_lat: 45.8 };
+    const LAYERS = ["pipes", "methane", "events", "leaks", "works"];
+    const POINT_COLOR = { methane: "#1f78b4", events: "#6a3d9a", leaks: "#e31a1c", works: "#ff7f00" };
+    const RISK_COLOR = ["match", ["get", "niveau"], "eleve", "#de2d26", "moyen", "#fec44f", "#2ca25f"];
+    const visible = { pipes: true, methane: true, events: false, leaks: true, works: false };
+    const filters = { score_min: 0, fiable: false, dans_rayon: false };
+
+    const map = new maplibregl.Map({
+      container: "map",
+      style: "https://demotiles.maplibre.org/style.json",
+      center: [-73.65, 45.55], zoom: 10,
+    });
+    map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+
+    const statusEl = document.getElementById("status");
+
+    function layerParams(layer) {
+      const p = new URLSearchParams(BBOX);
+      if (layer === "methane") {
+        if (filters.fiable) p.set("fiable", "true");
+        if (filters.dans_rayon) p.set("dans_rayon", "true");
+      } else if (layer === "pipes" && filters.score_min > 0) {
+        p.set("score_min", filters.score_min);
+      }
+      return p.toString();
+    }
+
+    async function fetchLayer(layer) {
+      const res = await fetch(`/api/${layer}?${layerParams(layer)}`);
+      if (!res.ok) throw new Error(`${layer}: HTTP ${res.status}`);
+      return res.json();
+    }
+
+    function addOrUpdate(layer, data) {
+      const srcId = `src-${layer}`, lyrId = `lyr-${layer}`;
+      if (map.getSource(srcId)) { map.getSource(srcId).setData(data); return; }
+      map.addSource(srcId, { type: "geojson", data });
+      if (layer === "pipes") {
+        map.addLayer({ id: lyrId, type: "line", source: srcId,
+          paint: { "line-color": RISK_COLOR, "line-width": 3 } });
+      } else {
+        map.addLayer({ id: lyrId, type: "circle", source: srcId,
+          paint: {
+            "circle-radius": layer === "methane"
+              ? ["interpolate", ["linear"], ["coalesce", ["get", "conc_max"], 0], 0, 3, 100, 10] : 5,
+            "circle-color": POINT_COLOR[layer],
+            "circle-stroke-color": "#fff", "circle-stroke-width": 1,
+            "circle-opacity": layer === "methane"
+              ? ["case", ["==", ["get", "fiable"], true], 0.9, 0.35] : 0.9,
+          } });
+      }
+      map.on("click", lyrId, (e) => {
+        new maplibregl.Popup({ maxWidth: "320px" })
+          .setLngLat(e.lngLat)
+          .setHTML(`<pre>${JSON.stringify(e.features[0].properties, null, 1)}</pre>`)
+          .addTo(map);
+      });
+      map.on("mouseenter", lyrId, () => map.getCanvas().style.cursor = "pointer");
+      map.on("mouseleave", lyrId, () => map.getCanvas().style.cursor = "");
+    }
+
+    function removeLayer(layer) {
+      if (map.getLayer(`lyr-${layer}`)) map.removeLayer(`lyr-${layer}`);
+      if (map.getSource(`src-${layer}`)) map.removeSource(`src-${layer}`);
+    }
+
+    async function refresh() {
+      statusEl.textContent = "Chargement…";
+      const counts = [];
+      for (const layer of LAYERS) {
+        if (!visible[layer]) { removeLayer(layer); continue; }
+        try {
+          const data = await fetchLayer(layer);
+          addOrUpdate(layer, data);
+          counts.push(`${layer}: ${data.features.length}`);
+        } catch (err) {
+          counts.push(`${layer}: ⚠`);
+          console.error(err);
+        }
+      }
+      statusEl.textContent = counts.join("  ·  ") || "Aucune couche";
+    }
+
+    // Build layer toggles
+    const layersPanel = document.getElementById("layers");
+    LAYERS.forEach((layer) => {
+      const id = `tog-${layer}`;
+      layersPanel.insertAdjacentHTML("beforeend",
+        `<label><input type="checkbox" id="${id}" ${visible[layer] ? "checked" : ""}> ${layer}</label>`);
+      document.getElementById(id).addEventListener("change", (e) => {
+        visible[layer] = e.target.checked; refresh();
+      });
+    });
+
+    // Filters
+    const scoreMin = document.getElementById("scoreMin");
+    scoreMin.addEventListener("input", (e) => {
+      filters.score_min = Number(e.target.value);
+      document.getElementById("scoreVal").textContent = e.target.value;
+    });
+    scoreMin.addEventListener("change", refresh);
+    document.getElementById("fiable").addEventListener("change", (e) => { filters.fiable = e.target.checked; refresh(); });
+    document.getElementById("dansRayon").addEventListener("change", (e) => { filters.dans_rayon = e.target.checked; refresh(); });
+
+    map.on("load", refresh);
+  </script>
+</body>
+</html>

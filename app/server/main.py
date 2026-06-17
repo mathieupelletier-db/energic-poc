@@ -65,6 +65,10 @@ def layer(layer: str, min_lon: float = Query(...), min_lat: float = Query(...),
     return _run(table, geom, cols, bbox, filters)
 
 
-_static = os.path.join(os.path.dirname(__file__), "..", "client", "dist")
-if os.path.isdir(_static):
-    app.mount("/", StaticFiles(directory=_static, html=True), name="static")
+# Serve the built React app if present, else the no-build static frontend
+# (app/web — vanilla MapLibre from CDN, no build toolchain required).
+for _rel in ("../client/dist", "../web"):
+    _static = os.path.join(os.path.dirname(__file__), *_rel.split("/"))
+    if os.path.isdir(_static):
+        app.mount("/", StaticFiles(directory=_static, html=True), name="static")
+        break
