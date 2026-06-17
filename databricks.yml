@@ -9,6 +9,12 @@ variables:
 include:
   - resources/*.yml
 
+# The built React bundle is gitignored; force-include it in the deploy sync so
+# the App serves it (main.py prefers app/client/dist over the no-build app/web).
+sync:
+  include:
+    - app/client/dist/**
+
 targets:
   dev:
     mode: development
