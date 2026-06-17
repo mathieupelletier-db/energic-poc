@@ -17,7 +17,7 @@ export default function App() {
   useEffect(() => {
     map.current = new maplibregl.Map({
       container: ref.current,
-      style: "https://demotiles.maplibre.org/style.json",
+      style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
       center: [-73.65, 45.55], zoom: 10,
     });
     map.current.on("load", () => refresh());
