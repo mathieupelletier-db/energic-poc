@@ -46,17 +46,14 @@ def main():
         .write.mode("overwrite").saveAsTable(cfg.table("bronze_works"))
 
     sessions = generate_sessions(rng, segments, leaks, cfg)
-    import os, shutil
-    local_dir = "/local_disk0/ngs_out"
-    os.makedirs(local_dir, exist_ok=True)
+    import os, shutil, tempfile
+    # Build NGS files in a writable temp dir (serverless has no /local_disk0),
+    # then copy each into the UC Volume (POSIX-accessible at /Volumes/...).
+    local_dir = tempfile.mkdtemp(prefix="ngs_")
+    os.makedirs(cfg.raw_volume, exist_ok=True)
     for sess in sessions:
         p = write_ngs(sess, local_dir)
-        dbutils = globals().get("dbutils")
-        target = f"{cfg.raw_volume}/{os.path.basename(p)}"
-        if dbutils:
-            dbutils.fs.cp(f"file:{p}", target)
-        else:
-            shutil.copy(p, target)
+        shutil.copy(p, f"{cfg.raw_volume}/{os.path.basename(p)}")
     print(f"Generated {len(segments)} segments, {len(leaks)} leaks, "
           f"{len(works)} works, {len(sessions)} NGS files.")
 
