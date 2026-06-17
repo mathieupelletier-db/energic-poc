@@ -37,7 +37,10 @@ def main():
     # --- 6a reliability (apply pure function per session) ---
     events = spark.table(cfg.table("silver_event_points")) \
         .select("source_file", "event_type", "event_id").toPandas()
-    points = spark.table(cfg.table("silver_measure_points")).toPandas()
+    # Pull only non-geometry columns: Arrow/pandas cannot serialize the GEOMETRY
+    # columns (geom/geom_proj). The reliability check only needs the id ranges.
+    points = spark.table(cfg.table("silver_measure_points")) \
+        .select("source_file", "group_id", "id_debut", "id_fin").toPandas()
 
     rel_rows = []
     for source, grp in points.groupby("source_file"):
