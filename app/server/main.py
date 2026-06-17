@@ -3,8 +3,13 @@ import os
 from fastapi import FastAPI, Query
 from fastapi.staticfiles import StaticFiles
 from databricks import sql as dbsql
+from databricks.sdk.core import Config
 from .geojson import rows_to_feature_collection
 from .queries import build_layer_query
+
+# Built on first request (Config() authenticates eagerly, so it must not run at
+# import time). Reads DATABRICKS_HOST + the app SP OAuth creds the Apps runtime injects.
+_sdk_cfg = None
 
 CATALOG = os.environ.get("POC_CATALOG", "energic_poc")
 SCHEMA = os.environ.get("POC_SCHEMA", "methane")
@@ -31,10 +36,13 @@ LAYERS = {
 
 
 def _connect():
+    global _sdk_cfg
+    if _sdk_cfg is None:
+        _sdk_cfg = Config()
     return dbsql.connect(
-        server_hostname=os.environ["DATABRICKS_HOST"].replace("https://", ""),
+        server_hostname=_sdk_cfg.host.replace("https://", "").rstrip("/"),
         http_path=f"/sql/1.0/warehouses/{WAREHOUSE_ID}",
-        access_token=os.environ.get("DATABRICKS_TOKEN"))
+        credentials_provider=lambda: _sdk_cfg.authenticate)
 
 
 def _run(table, geom, cols, bbox, filters):
