@@ -44,26 +44,37 @@ Databricks affiche le résultat.
 Tout le travail géospatial utilise les **fonctions `ST_*` natives de Databricks** (ni Sedona
 ni Mosaic). Les algorithmes porteurs de risque (séquencement des lectures, fenêtres de
 fiabilité, calcul du score, sérialisation GeoJSON) sont des modules Python purs testés
-localement. Le pipeline Spark/`ST_*` est validé par la tâche d'intégration `verify` du job.
+localement et réutilisés dans le pipeline via pandas distribué (`applyInPandas` /
+`mapInPandas`). Les couches bronze/silver/gold forment un pipeline déclaratif Spark (SDP).
 
 ---
 
 ## Architecture
 
+Les couches bronze/silver/gold forment un pipeline déclaratif Spark (SDP). Un job exécute
+d'abord le générateur, puis le pipeline SDP, puis une petite vérification de corrélation.
+
 ```
-[0] générateur (Python pur)  ──>  fichiers .NGS dans un volume UC
-                                   + bronze_pipes / bronze_leaks / bronze_works (Delta)
-                                          │
-[1] bronze  binaryFile + sqlite3  ──>  bronze_measures / bronze_events / bronze_informations
-                                          │
-[2] silver  ST_Point / ST_Transform / agrégation des lectures  ──>  silver_measure_points,
-                                   silver_event_points, silver_pipes/leaks/works
-                                          │
-[3] gold    fiabilité + proximité ST_DWithin + score  ──>  gold_reliable_points,
-                                   gold_points_pipe_proximity, gold_segment_risk
-                                          │
-[4] app     FastAPI (OAuth du SP → entrepôt SQL) + React/MapLibre  ──>  carte interactive
+tâche job [generate]  (Python pur)  ──>  fichiers .NGS dans un volume UC
+                                         + bronze_pipes / bronze_leaks / bronze_works (Delta)
+                                                │
+pipeline SDP :
+  bronze   binaryFile + sqlite3 (mapInPandas)  ──>  bronze_measures / events / informations
+                                                │
+  silver   ST_Point / ST_Transform / agrégation + attentes  ──>  silver_measure_points,
+                                         silver_event_points, silver_pipes/leaks/works
+                                                │
+  gold     fiabilité + proximité ST_DWithin + score (applyInPandas)  ──>  gold_reliable_points,
+                                         gold_points_pipe_proximity, gold_segment_risk
+                                                │
+tâche job [correlation_check]  ──>  vérifie la corrélation fuites↔risque
+                                                │
+[app]  FastAPI (OAuth du SP → entrepôt SQL) + React/MapLibre  ──>  carte interactive
 ```
+
+Les couches SDP sont des vues matérialisées en `ST_*` natif. Les vérifications par ligne
+(géométrie non nulle, tolérance de reprojection, plage du score) sont des attentes (« expectations »)
+SDP; la seule vérification inter-tables (fuites vs risque) est la tâche job qui suit le pipeline.
 
 Référentiels de coordonnées : lectures GPS en **WGS84 (EPSG:4326)**; conduites/fuites/travaux
 en **Lambert Québec NAD83 CSRS (EPSG:6622)**. Les calculs de distance se font dans le CRS
@@ -81,11 +92,12 @@ energic-poc/
 ├── src/
 │   ├── common/config.py        # chargeur de configuration (dataclasses)
 │   ├── generator/              # données synthétiques : network, leaks, works, sessions, ngs_writer, main
-│   ├── ingest/                 # ngs_reader (pur) + bronze (point d'entrée Spark)
-│   ├── transform/              # sessionization (pur) + silver (point d'entrée Spark)
-│   └── analytics/              # reliability, scoring (purs) + gold (point d'entrée Spark)
-├── scripts/verify_pipeline.py  # assertions d'intégration (tâche finale)
-├── resources/                  # définitions DAB de la tâche planifiée et de l'application
+│   ├── ingest/ngs_reader.py    # parseur .NGS pur (utilisé par la couche bronze SDP)
+│   ├── transform/sessionization.py  # règle gaps-and-islands pure (reproduite par le SQL silver)
+│   └── analytics/              # reliability, scoring (purs, utilisés par la couche gold SDP)
+├── pipeline/transformations/   # pipeline SDP : bronze.py, silver.py, gold.py
+├── scripts/check_correlation.py  # vérification fuites↔risque post-pipeline (tâche job)
+├── resources/                  # définitions DAB : job, pipeline SDP et application
 ├── app/
 │   ├── server/                 # FastAPI : geojson + queries (purs) + main
 │   ├── client/                 # React + Vite + MapLibre (le frontend compilé)
@@ -127,7 +139,7 @@ cd app/client && npm install && npm run build && cd ../..
 # 3. Déployer l'ensemble (tâche planifiée + application); fournir l'id de votre entrepôt SQL
 databricks bundle deploy -t dev -p <profil> --var="warehouse_id=<id-entrepot>"
 
-# 4. Exécuter le pipeline de données (generate → bronze → silver → gold → verify)
+# 4. Exécuter le job : generate -> pipeline SDP (bronze/silver/gold) -> correlation_check
 databricks bundle run methane_pipeline -t dev -p <profil>
 
 # 5. Déployer l'application, puis accorder l'accès en lecture à son principal de service (une fois)
@@ -136,10 +148,16 @@ databricks bundle run methane_map -t dev -p <profil>
 #   GRANT USE SCHEMA, SELECT ON SCHEMA <catalogue>.<schema> TO `<id-client-du-sp>`;
 ```
 
-Le catalogue/schéma/volume cibles sont définis dans `config/poc.yaml` (et l'application lit
-`POC_CATALOG`/`POC_SCHEMA` depuis `app/app.yaml`). La tâche s'exécute sur du calcul
-**serverless**; la tâche `verify` confirme que le pipeline a produit des résultats corrects
-et corrélés.
+Le catalogue/schéma/volume cibles sont définis dans `config/poc.yaml` (le catalogue/schéma du
+pipeline proviennent des variables `catalog`/`schema` du bundle, et l'application lit
+`POC_CATALOG`/`POC_SCHEMA` depuis `app/app.yaml`). Le pipeline s'exécute sur du calcul
+**serverless**.
+
+Note ponctuelle : si une table ordinaire (non-SDP) existe déjà sous un nom appartenant au
+pipeline (par exemple depuis une version impérative antérieure), SDP refuse de la reprendre.
+Supprimez ces tables une fois (`DROP TABLE IF EXISTS <catalogue>.<schema>.bronze_measures`,
+etc.) avant la première exécution. Les tables `bronze_pipes/leaks/works` du générateur restent
+hors du pipeline.
 
 ### Notes sur le frontend
 
@@ -170,10 +188,10 @@ augmentez `n_sessions` et/ou `leak_rate`, puis relancez le pipeline.
 
 ## État
 
-Entièrement déployé et vérifié de bout en bout sur `adb-7405612117836809` : pipeline au vert
-(177 segments, 31 fuites, 17 travaux, 60 fichiers NGS → toutes les tables bronze/silver/gold
-construites, vérification réussie) et l'application sert la carte interactive alimentée par les
-tables gold en direct.
+Entièrement déployé et vérifié de bout en bout sur `adb-7405612117836809` : le pipeline SDP
+est au vert (177 segments, 31 fuites, 17 travaux, 60 fichiers NGS, 2 312 points de lecture
+agrégés, les 12 flux complétés, vérification de corrélation réussie) et l'application sert la
+carte interactive alimentée par les tables gold en direct.
 
 Hors portée pour ce POC (itérations futures) : l'ingestion des vraies données depuis la
 géodatabase d'entreprise SQL Server sur site, un modèle d'apprentissage automatique entraîné

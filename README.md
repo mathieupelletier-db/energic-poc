@@ -43,20 +43,32 @@ integration job task.
 
 ## Architecture
 
+The bronze/silver/gold layers are a Spark Declarative Pipeline (SDP). A job runs the
+generator first, then the SDP pipeline, then a small correlation check.
+
 ```
-[0] generator (pure Python)  ──>  .NGS files in a UC Volume
-                                   + bronze_pipes / bronze_leaks / bronze_works (Delta)
-                                          │
-[1] bronze  binaryFile + sqlite3  ──>  bronze_measures / bronze_events / bronze_informations
-                                          │
-[2] silver  ST_Point / ST_Transform / run-aggregation  ──>  silver_measure_points,
-                                   silver_event_points, silver_pipes/leaks/works
-                                          │
-[3] gold    reliability + ST_DWithin proximity + scoring  ──>  gold_reliable_points,
-                                   gold_points_pipe_proximity, gold_segment_risk
-                                          │
-[4] app     FastAPI (SP OAuth → SQL warehouse) + React/MapLibre  ──>  interactive map
+job task [generate]  (pure Python)  ──>  .NGS files in a UC Volume
+                                         + bronze_pipes / bronze_leaks / bronze_works (Delta)
+                                                │
+SDP pipeline:
+  bronze   binaryFile + sqlite3 (mapInPandas)  ──>  bronze_measures / events / informations
+                                                │
+  silver   ST_Point / ST_Transform / run-aggregation + expectations  ──>  silver_measure_points,
+                                         silver_event_points, silver_pipes/leaks/works
+                                                │
+  gold     reliability + ST_DWithin proximity + scoring (applyInPandas)  ──>  gold_reliable_points,
+                                         gold_points_pipe_proximity, gold_segment_risk
+                                                │
+job task [correlation_check]  ──>  asserts leak↔risk correlation
+                                                │
+[app]  FastAPI (SP OAuth → SQL warehouse) + React/MapLibre  ──>  interactive map
 ```
+
+The SDP layers are materialized views with native ST_* SQL. Reliability and scoring reuse
+the unit-tested pure functions via distributed pandas (applyInPandas / mapInPandas), shipped
+to executors with `cloudpickle.register_pickle_by_value`. Row-level checks (non-null geometry,
+reprojection tolerance, score range) are SDP expectations; the one cross-table check (leak vs
+risk) is the post-pipeline job task.
 
 CRS: GPS readings in **WGS84 (EPSG:4326)**; pipes/leaks/works in **Quebec Lambert NAD83 CSRS
 (EPSG:6622)**. Distance math runs in the metric CRS; the map displays WGS84.
@@ -73,11 +85,12 @@ energic-poc/
 ├── src/
 │   ├── common/config.py        # config loader (dataclasses)
 │   ├── generator/              # synthetic data: network, leaks, works, sessions, ngs_writer, main
-│   ├── ingest/                 # ngs_reader (pure) + bronze (Spark entrypoint)
-│   ├── transform/              # sessionization (pure) + silver (Spark entrypoint)
-│   └── analytics/              # reliability, scoring (pure) + gold (Spark entrypoint)
-├── scripts/verify_pipeline.py  # integration assertions (final job task)
-├── resources/                  # DAB job + app definitions
+│   ├── ingest/ngs_reader.py    # pure .NGS parser (used by the SDP bronze layer)
+│   ├── transform/sessionization.py  # pure gaps-and-islands rule (mirrored by silver SQL)
+│   └── analytics/              # reliability, scoring (pure, used by the SDP gold layer)
+├── pipeline/transformations/   # SDP pipeline: bronze.py, silver.py, gold.py
+├── scripts/check_correlation.py  # post-pipeline leak↔risk check (job task)
+├── resources/                  # DAB job, SDP pipeline, and app definitions
 ├── app/
 │   ├── server/                 # FastAPI: geojson + queries (pure) + main
 │   ├── client/                 # React + Vite + MapLibre (the built frontend)
@@ -119,7 +132,7 @@ cd app/client && npm install && npm run build && cd ../..
 # 3. Deploy the bundle (job + app); pass your SQL warehouse id
 databricks bundle deploy -t dev -p <profile> --var="warehouse_id=<warehouse-id>"
 
-# 4. Run the data pipeline (generate → bronze → silver → gold → verify)
+# 4. Run the job: generate -> SDP pipeline (bronze/silver/gold) -> correlation_check
 databricks bundle run methane_pipeline -t dev -p <profile>
 
 # 5. Deploy the app, then grant its service principal read access (one time)
@@ -128,9 +141,14 @@ databricks bundle run methane_map -t dev -p <profile>
 #   GRANT USE SCHEMA, SELECT ON SCHEMA <catalog>.<schema> TO `<app-sp-client-id>`;
 ```
 
-Target catalog/schema/volume are set in `config/poc.yaml` (and the App reads
-`POC_CATALOG`/`POC_SCHEMA` from `app/app.yaml`). The job runs on **serverless** compute;
-the `verify` task asserts the pipeline produced correct, correlated results.
+Target catalog/schema/volume are set in `config/poc.yaml` (the pipeline's catalog/schema come
+from the `catalog`/`schema` bundle variables, and the App reads `POC_CATALOG`/`POC_SCHEMA`
+from `app/app.yaml`). The pipeline runs on **serverless** compute.
+
+One-time note: if a plain (non-SDP) table already exists with a name the pipeline owns (for
+example from an earlier imperative version), SDP refuses to take it over. Drop those tables
+once (`DROP TABLE IF EXISTS <catalog>.<schema>.bronze_measures`, etc.) before the first run.
+The generator-owned `bronze_pipes/leaks/works` tables stay outside the pipeline.
 
 ### Frontend notes
 
@@ -160,9 +178,10 @@ To make a demo punchier (the methane signal is sparse by design), raise `n_sessi
 
 ## Status
 
-Fully deployed and verified end-to-end on `adb-7405612117836809`: pipeline green
-(177 segments, 31 leaks, 17 works, 60 NGS files → all bronze/silver/gold tables built,
-verification passed) and the App serving the interactive map backed by live gold tables.
+Fully deployed and verified end-to-end on `adb-7405612117836809`: the SDP pipeline runs green
+(177 segments, 31 leaks, 17 works, 60 NGS files, 2,312 aggregated reading points, all 12
+flows complete, correlation check passed) and the App serves the interactive map backed by
+the live gold tables.
 
 Out of scope for this POC (future iterations): real data ingestion from the on-prem SQL
 Server Enterprise Geodatabase, a trained ML model for risk prediction, and Lakebase for
