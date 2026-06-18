@@ -3,7 +3,8 @@
 Reliability and scoring reuse the unit-tested pure functions
 (src.analytics.reliability / src.analytics.scoring) applied with distributed
 pandas (applyInPandas / mapInPandas) rather than driver-side toPandas, which SDP
-dataset functions prohibit.
+dataset functions prohibit. Internal pipeline tables are read with
+spark.read.table so SDP wires the dependency edges; bare spark.sql names do not.
 """
 from __future__ import annotations
 import os as _os, sys as _sys, glob as _glob
@@ -51,7 +52,6 @@ _INVALIDATING = _cfg.generator.invalidating_bases
 _SCORING = _cfg.gold.scoring
 
 _REL_SCHEMA = "source_file string, group_id long, fiable boolean, raison_exclusion string"
-
 _SCORE_SCHEMA = (
     "segment_id string, materiau string, classe_pression string, annee_installation long, "
     "pipe_age_years long, methane_count long, methane_max_conc double, leak_count long, "
@@ -85,9 +85,8 @@ def _score(iterator):
         yield pd.DataFrame(recs)[_SCORE_COLS]
 
 
-@dp.temporary_view(name="reliable_base")
-def reliable_base():
-    """Measure points + reliability flag (per session), before proximity enrichment."""
+@dp.materialized_view(name="gold_reliable_base", comment="Measure points + reliability flag (pre-proximity)")
+def gold_reliable_base():
     measures = spark.read.table("silver_measure_points")
     events = spark.read.table("silver_event_points").select("source_file", "event_type", "event_id")
     flags = (measures.select("source_file", "group_id", "id_debut", "id_fin")
@@ -99,6 +98,8 @@ def reliable_base():
 
 @dp.materialized_view(name="gold_points_pipe_proximity", comment="Nearest pipe per reliable reading")
 def gold_points_pipe_proximity():
+    spark.read.table("gold_reliable_base").createOrReplaceTempView("prox_rb")
+    spark.read.table("silver_pipes").createOrReplaceTempView("prox_pipes")
     return spark.sql(f"""
     SELECT source_file, group_id, segment_id, distance_conduite_m,
            distance_conduite_m <= {_RAYON} AS dans_rayon,
@@ -109,8 +110,8 @@ def gold_points_pipe_proximity():
       FROM (
         SELECT p.source_file, p.group_id, pi.segment_id,
                ST_Distance(p.geom_proj, pi.geom_proj) AS distance_conduite_m
-        FROM reliable_base p
-        JOIN silver_pipes pi ON ST_DWithin(p.geom_proj, pi.geom_proj, {_SEARCH})
+        FROM prox_rb p
+        JOIN prox_pipes pi ON ST_DWithin(p.geom_proj, pi.geom_proj, {_SEARCH})
         WHERE p.fiable = true))
     WHERE rn = 1
     """)
@@ -119,11 +120,13 @@ def gold_points_pipe_proximity():
 @dp.materialized_view(name="gold_reliable_points", comment="Reliable reading points + proximity flags")
 @dp.expect("has_geometry", "geom IS NOT NULL")
 def gold_reliable_points():
+    spark.read.table("gold_reliable_base").createOrReplaceTempView("grp_rb")
+    spark.read.table("gold_points_pipe_proximity").createOrReplaceTempView("grp_prox")
     return spark.sql("""
     SELECT r.*, p.segment_id, p.distance_conduite_m,
            COALESCE(p.dans_rayon, false) AS dans_rayon, p.indicateur_proximite
-    FROM reliable_base r
-    LEFT JOIN gold_points_pipe_proximity p USING (source_file, group_id)
+    FROM grp_rb r
+    LEFT JOIN grp_prox p USING (source_file, group_id)
     """)
 
 
@@ -131,22 +134,27 @@ def gold_reliable_points():
 @dp.expect("has_geometry", "geom IS NOT NULL")
 @dp.expect("score_in_range", "score_risque BETWEEN 0 AND 100")
 def gold_segment_risk():
+    spark.read.table("gold_points_pipe_proximity").createOrReplaceTempView("risk_prox")
+    spark.read.table("gold_reliable_base").createOrReplaceTempView("risk_rb")
+    spark.read.table("silver_pipes").createOrReplaceTempView("risk_pipes")
+    spark.read.table("silver_leaks").createOrReplaceTempView("risk_leaks")
+    spark.read.table("silver_works").createOrReplaceTempView("risk_works")
     feats = spark.sql(f"""
     WITH seg_methane AS (
       SELECT prox.segment_id, COUNT(*) AS methane_count, MAX(pts.conc_max) AS methane_max_conc
-      FROM gold_points_pipe_proximity prox
-      JOIN reliable_base pts USING (source_file, group_id)
+      FROM risk_prox prox
+      JOIN risk_rb pts USING (source_file, group_id)
       WHERE prox.dans_rayon = true
       GROUP BY prox.segment_id
     ),
     seg_leaks AS (
       SELECT pi.segment_id, COUNT(l.leak_id) AS leak_count
-      FROM silver_pipes pi LEFT JOIN silver_leaks l ON ST_DWithin(pi.geom_proj, l.geom_proj, {_LEAK_BUF})
+      FROM risk_pipes pi LEFT JOIN risk_leaks l ON ST_DWithin(pi.geom_proj, l.geom_proj, {_LEAK_BUF})
       GROUP BY pi.segment_id
     ),
     seg_works AS (
       SELECT pi.segment_id, COUNT(w.work_id) AS works_count
-      FROM silver_pipes pi LEFT JOIN silver_works w ON ST_DWithin(pi.geom_proj, w.geom_proj, {_WORKS_BUF})
+      FROM risk_pipes pi LEFT JOIN risk_works w ON ST_DWithin(pi.geom_proj, w.geom_proj, {_WORKS_BUF})
       GROUP BY pi.segment_id
     )
     SELECT pi.segment_id, pi.materiau, pi.classe_pression, pi.annee_installation,
@@ -155,7 +163,7 @@ def gold_segment_risk():
            COALESCE(m.methane_max_conc, 0.0) AS methane_max_conc,
            COALESCE(lk.leak_count, 0) AS leak_count,
            COALESCE(wk.works_count, 0) AS works_count
-    FROM silver_pipes pi
+    FROM risk_pipes pi
     LEFT JOIN seg_methane m USING (segment_id)
     LEFT JOIN seg_leaks lk USING (segment_id)
     LEFT JOIN seg_works wk USING (segment_id)
