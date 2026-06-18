@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 app/client/node_modules/
 app/client/dist/
+.DS_Store
