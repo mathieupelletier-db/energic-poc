@@ -27,9 +27,15 @@ _ROOT = _bundle_root()
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
+import cloudpickle
 import pandas as pd
 from pyspark import pipelines as dp
 from src.common.config import load_config
+from src.analytics import reliability as _rel_mod, scoring as _score_mod
+
+# Ship helper modules to executors by value (sys.path bootstrap is driver-only).
+cloudpickle.register_pickle_by_value(_rel_mod)
+cloudpickle.register_pickle_by_value(_score_mod)
 from src.analytics.reliability import classify_reliability
 from src.analytics.scoring import score_segment
 

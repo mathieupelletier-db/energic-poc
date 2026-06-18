@@ -27,9 +27,15 @@ _ROOT = _bundle_root()
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
+import cloudpickle
 import pandas as pd
 from pyspark import pipelines as dp
 from src.common.config import load_config
+from src.ingest import ngs_reader as _ngs_mod
+
+# Ship the helper module's code to executors by value (the driver's sys.path
+# bootstrap does not reach workers, so `src` is not importable there).
+cloudpickle.register_pickle_by_value(_ngs_mod)
 from src.ingest.ngs_reader import read_ngs_bytes
 
 _cfg = load_config(_os.path.join(_ROOT, "config/poc.yaml"))
