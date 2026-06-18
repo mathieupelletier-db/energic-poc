@@ -1,0 +1,10 @@
+resources:
+  pipelines:
+    methane_sdp:
+      name: "[energic-poc] methane SDP"
+      catalog: ${var.catalog}
+      schema: ${var.schema}
+      serverless: true
+      libraries:
+        - glob:
+            include: ../pipeline/transformations/**

@@ -6,26 +6,16 @@ resources:
         - task_key: generate
           spark_python_task: { python_file: ../src/generator/main.py }
           environment_key: default
-        - task_key: bronze
+        - task_key: transform
           depends_on: [{ task_key: generate }]
-          spark_python_task: { python_file: ../src/ingest/bronze.py }
-          environment_key: default
-        - task_key: silver
-          depends_on: [{ task_key: bronze }]
-          spark_python_task: { python_file: ../src/transform/silver.py }
-          environment_key: default
-        - task_key: gold
-          depends_on: [{ task_key: silver }]
-          spark_python_task: { python_file: ../src/analytics/gold.py }
-          environment_key: default
-        - task_key: verify
-          depends_on: [{ task_key: gold }]
-          spark_python_task: { python_file: ../scripts/verify_pipeline.py }
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.methane_sdp.id}
+        - task_key: correlation_check
+          depends_on: [{ task_key: transform }]
+          spark_python_task: { python_file: ../scripts/check_correlation.py }
           environment_key: default
       environments:
         - environment_key: default
           spec:
             client: "2"
-            # numpy/pandas/pyarrow come from the serverless runtime — pinning numpy
-            # clobbers the runtime build and breaks pyarrow. Only add genuine extras.
             dependencies: [shapely==2.0.6, pyproj==3.7.0, pyyaml==6.0.2]

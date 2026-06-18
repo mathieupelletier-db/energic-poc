@@ -2,7 +2,7 @@ bundle:
   name: energic-poc
 
 variables:
-  catalog: { default: energic_poc }
+  catalog: { default: classic_stable_2cn624 }
   schema: { default: methane }
   warehouse_id: { default: "" }
 
