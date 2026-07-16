@@ -22,16 +22,24 @@ def _table(name: str) -> str:
 
 app = FastAPI(title="Énergir Methane POC")
 
+# Per layer: (table, geom_col, select_cols, filter_cols). filter_cols is the set of
+# columns that layer's table actually exposes for filtering — a global UI filter is
+# only applied where its column exists (e.g. score_risque lives on pipes, not methane).
 LAYERS = {
     "pipes": (_table("gold_segment_risk"), "geom",
               ["segment_id", "niveau", "score_risque", "sub_methane", "sub_leaks",
-               "sub_works", "sub_vulnerability", "materiau", "annee_installation"]),
+               "sub_works", "sub_vulnerability", "materiau", "annee_installation"],
+              {"score_risque"}),
     "methane": (_table("gold_reliable_points"), "geom",
                 ["source_file", "group_id", "conc_moy", "conc_min", "conc_max",
-                 "conc_ecart_type", "n_lectures", "fiable", "nom_releve"]),
-    "events": (_table("silver_event_points"), "geom", ["event_type", "comment", "source_file"]),
-    "leaks": (_table("silver_leaks"), "geom", ["leak_id", "type", "cause", "date"]),
-    "works": (_table("silver_works"), "geom", ["work_id", "type", "date"]),
+                 "conc_ecart_type", "n_lectures", "fiable", "nom_releve"],
+                {"fiable", "dans_rayon"}),
+    "events": (_table("silver_event_points"), "geom",
+               ["event_type", "comment", "source_file"], set()),
+    "leaks": (_table("silver_leaks"), "geom",
+              ["leak_id", "type", "cause", "date"], {"date"}),
+    "works": (_table("silver_works"), "geom",
+              ["work_id", "type", "date"], {"date"}),
 }
 
 
@@ -45,8 +53,8 @@ def _connect():
         credentials_provider=lambda: _sdk_cfg.authenticate)
 
 
-def _run(table, geom, cols, bbox, filters):
-    sql, params = build_layer_query(table, geom, cols, bbox, filters)
+def _run(table, geom, cols, bbox, filters, filter_cols):
+    sql, params = build_layer_query(table, geom, cols, bbox, filters, filter_cols)
     with _connect() as conn, conn.cursor() as cur:
         cur.execute(sql, params)
         names = [d[0] for d in cur.description]
@@ -59,10 +67,10 @@ def layer(layer: str, min_lon: float = Query(...), min_lat: float = Query(...),
           max_lon: float = Query(...), max_lat: float = Query(...),
           score_min: float | None = None, fiable: bool | None = None,
           dans_rayon: bool | None = None):
-    table, geom, cols = LAYERS[layer]
+    table, geom, cols, filter_cols = LAYERS[layer]
     bbox = {"min_lon": min_lon, "min_lat": min_lat, "max_lon": max_lon, "max_lat": max_lat}
     filters = {"score_min": score_min, "fiable": fiable, "dans_rayon": dans_rayon}
-    return _run(table, geom, cols, bbox, filters)
+    return _run(table, geom, cols, bbox, filters, filter_cols)
 
 
 # Serve the built React app if present, else the no-build static frontend
